@@ -18,11 +18,7 @@ public sealed class MainWindow : Window
     private const string AccountDragFormat = "CodexAccountSwitcher.AccountID";
     private readonly IAccountClient client;
     private readonly NativeSettings native;
-    private readonly UpdateRestartHooks restartHooks;
     private readonly string dataPath;
-    private readonly string updatesRoot;
-    private readonly bool launchedInBackground;
-    private readonly Func<DateTimeOffset> clock;
     private readonly DispatcherTimer stalenessTimer;
     private readonly List<ComboBox> activeComboBoxes = [];
     private ScrollViewer? scrollViewer;
@@ -50,14 +46,14 @@ public sealed class MainWindow : Window
     {
         this.client = client;
         this.native = native ?? new NativeSettings();
-        this.restartHooks = restartHooks ?? new UpdateRestartHooks(() => false, () => { }, () => Task.CompletedTask);
+        _ = restartHooks;
+        _ = updatesRoot;
+        _ = launchedInBackground;
+        _ = clock;
         this.dataPath = !string.IsNullOrWhiteSpace(dataPath)
             ? dataPath
             : Environment.GetEnvironmentVariable("CODEX_SWITCHER_DATA_HOME")
                 ?? System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Codex Account Switcher");
-        this.updatesRoot = updatesRoot ?? System.IO.Path.Combine(this.dataPath, "updates");
-        this.launchedInBackground = launchedInBackground;
-        this.clock = clock ?? (() => DateTimeOffset.UtcNow);
         stalenessTimer = new DispatcherTimer { Interval = TimeSpan.FromMinutes(1) };
         stalenessTimer.Tick += (_, _) => RefreshIfVisible();
         Icon = System.Windows.Media.Imaging.BitmapFrame.Create(App.IconUri);
@@ -109,9 +105,8 @@ public sealed class MainWindow : Window
         Show();
         if (WindowState == WindowState.Minimized) WindowState = WindowState.Normal;
         Activate();
-        RefreshUsage();
     }
-    internal void RefreshUsage() => _ = Run("refresh");
+    internal void RefreshUsage() { }
     public void Navigate(string destination) { page = destination; target = null; localError = null; Render(preserveScroll: false); }
     private async Task Run(string command, Guid? id = null, bool? value = null, string? language = null,
         Guid? targetAccountID = null)
@@ -156,13 +151,6 @@ public sealed class MainWindow : Window
             var settings = Button("", () => Navigate("settings"), "\uE713");
             settings.Margin = new Thickness(8, 0, 0, 0); settings.ToolTip = T("settings");
             AutomationProperties.SetName(settings, T("settings"));
-            if (native.AvailableUpdate != null) {
-                var glyph = (UIElement)settings.Content; settings.Content = null;
-                var indicator = new Grid(); indicator.Children.Add(glyph);
-                indicator.Children.Add(new System.Windows.Shapes.Ellipse { Width = 5, Height = 5, Fill = B("Accent"),
-                    HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, -3, -4, 0) });
-                settings.Content = indicator;
-            }
             commands.Children.Add(settings);
             var heading = Pair(Text(T("accounts"), 20, bold: true), commands);
             heading.Margin = new Thickness(20, 16, 20, 16); body.Children.Add(heading);
@@ -201,16 +189,6 @@ public sealed class MainWindow : Window
             ? sourceID : null;
     }
 
-    private TextBlock BuildSubscriptionLine(AccountRow row)
-    {
-        var presentation = row.SubscriptionView ?? new SubscriptionPresentation("pending");
-        var now = clock();
-        var block = Text(presentation.FormatPrimary(now, T), 10.5, muted: true);
-        if (presentation.NeedsUpdate(now)) block.Foreground = B("Warning");
-        block.ToolTip = presentation.FormatDetail(now, T, CultureInfo.CurrentCulture);
-        return block;
-    }
-
     private void Accounts(StackPanel body, bool manage)
     {
         if (!manage && !State.ActiveIdentityConfirmed) {
@@ -229,43 +207,13 @@ public sealed class MainWindow : Window
             var title = row.DisplayTitle;
             var name = Text(title, 14, bold: true);
             name.ToolTip = title;
-            if (manage) {
-                details.Children.Add(name);
-            } else {
-                var staleError = row.UsageStatus == "stale" && !string.IsNullOrEmpty(row.UsageError) ? row.UsageError : null;
-                UIElement headerRight;
-                if (row.Usage != null && !State.Settings.ShowsFiveHourUsage) {
-                    var reset = Text(Reset(row.Usage.ResetsAt), 10.5, muted: true);
-                    reset.Margin = new Thickness(7, 0, 0, 0);
-                    headerRight = reset;
-                } else if (staleError != null) {
-                    headerRight = StaleUsageWarning(staleError);
-                } else {
-                    headerRight = Text("", 10.5, muted: true);
-                }
-                details.Children.Add(Pair(name, headerRight));
-                if (row.Usage is { } usage) {
-                    if (State.Settings.ShowsFiveHourUsage && usage.FiveHourRemainingPercent is { } five && usage.FiveHourResetsAt is { } time)
-                        details.Children.Add(UsageLine(T("five_hour"), five, Reset(time, false)));
-                    details.Children.Add(UsageLine(T(State.Settings.ShowsFiveHourUsage ? "weekly" : "usage"), usage.RemainingPercent,
-                        State.Settings.ShowsFiveHourUsage ? Reset(usage.ResetsAt) : null,
-                        staleWarning: !State.Settings.ShowsFiveHourUsage ? staleError : null));
-                    details.ToolTip = row.UsageError;
-                } else { var missing = Text(row.UsageStatus == "idle" ? T("usage") + " —" : T("usage_unavailable"), 10.5, muted: true); missing.ToolTip = row.UsageError; details.Children.Add(missing); }
-                UIElement accountInfo = BuildSubscriptionLine(row);
-                if (row.Usage is { } infoUsage) {
-                    var resetCredits = Text(T("reset_credits") + ": " + (infoUsage.ResetCreditsRemaining?.ToString(CultureInfo.CurrentCulture) ?? T("unknown")), 10.5, muted: true);
-                    resetCredits.Margin = new Thickness(8, 0, 0, 0);
-                    accountInfo = Pair(accountInfo, resetCredits);
-                }
-                details.Children.Add(accountInfo);
-            }
+            details.Children.Add(name);
             if (row.Profile.LabeledEmail is { } email) {
                 var address = Text(email, 11, muted: true);
                 address.ToolTip = email;
                 details.Children.Insert(1, address);
             }
-            var grid = new Grid { MinHeight = manage ? 32 : 50 };
+            var grid = new Grid { MinHeight = manage ? 32 : 36 };
             grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(44) }); grid.ColumnDefinitions.Add(new ColumnDefinition());
             grid.Children.Add(avatar); Grid.SetColumn(details, 1); grid.Children.Add(details);
             if (manage) {
@@ -385,43 +333,6 @@ public sealed class MainWindow : Window
         }
     }
 
-    private TextBlock StaleUsageWarning(string error)
-    {
-        var warning = new TextBlock
-        {
-            Text = "\uE7BA",
-            FontFamily = new FontFamily("Segoe MDL2 Assets"),
-            FontSize = 10.5,
-            Foreground = B("Warning"),
-            VerticalAlignment = VerticalAlignment.Center,
-            Margin = new Thickness(6, 0, 0, 0),
-            ToolTip = error,
-        };
-        AutomationProperties.SetName(warning, error);
-        return warning;
-    }
-
-    private string Reset(DateTimeOffset date, bool includeDate = true) => T("resets") + " " + date.ToLocalTime().ToString(includeDate ? "MMM d HH:mm" : "HH:mm", CultureInfo.CurrentCulture);
-    private Grid UsageLine(string title, int percent, string? reset, string? staleWarning = null)
-    {
-        var grid = new Grid { Margin = new Thickness(0, 5, 0, 0) };
-        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto }); grid.ColumnDefinitions.Add(new ColumnDefinition()); grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        if (staleWarning != null) {
-            var labelRow = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
-            labelRow.Children.Add(Text(title, 10.5, muted: true));
-            labelRow.Children.Add(StaleUsageWarning(staleWarning));
-            grid.Children.Add(labelRow);
-        } else {
-            grid.Children.Add(Text(title, 10.5, muted: true));
-        }
-        var track = new Grid { Height = 4, Margin = new Thickness(7, 0, 7, 0), VerticalAlignment = VerticalAlignment.Center };
-        track.Children.Add(new Border { Background = B("Line"), CornerRadius = new CornerRadius(1) });
-        var fill = new Border { Background = B("Accent"), CornerRadius = new CornerRadius(1), HorizontalAlignment = HorizontalAlignment.Left };
-        track.SizeChanged += (_, _) => fill.Width = track.ActualWidth * percent / 100.0; track.Children.Add(fill);
-        AutomationProperties.SetName(track, title + " " + percent + "%"); Grid.SetColumn(track, 1); grid.Children.Add(track);
-        var remaining = Text(reset == null ? percent + T("left") : percent + "%  " + reset, reset == null ? 10.5 : 9.5, muted: true);
-        Grid.SetColumn(remaining, 2); grid.Children.Add(remaining); return grid;
-    }
     private void Confirmation(StackPanel body)
     {
         if (target == null) return;
@@ -459,65 +370,13 @@ public sealed class MainWindow : Window
             settings.Children.Add(toggle);
         }
         Toggle(T("launch_at_login"), native.LaunchAtLogin, value => native.LaunchAtLogin = value);
-        Toggle(T("show_tray_percentage"), State.Settings.ShowsMenuBarPercentage, value => _ = Run("percentage", value: value));
-        var usageWindows = new[] { "fiveHour", "weekly" };
-        var usageWindow = TrackedComboBox(new[] { T("five_hour"), T("weekly") }, State.Settings.StatusBarUsageWindow == "fiveHour" ? 0 : 1);
-        usageWindow.SelectionChanged += (_, _) => { if (usageWindow.SelectedIndex >= 0) _ = Run("statusBarUsageWindow", language: usageWindows[usageWindow.SelectedIndex]); };
-        var usageWindowRow = Pair(Text(T("status_bar_usage_window")), usageWindow);
-        usageWindowRow.Height = 48; settings.Children.Add(usageWindowRow);
-        Toggle(T("show_five_hour_usage"), State.Settings.ShowsFiveHourUsage, value => _ = Run("fiveHour", value: value));
-        var usageWindowHint = Text(T("status_bar_usage_window_hint"), 10.5, muted: true);
-        usageWindowHint.TextWrapping = TextWrapping.Wrap;
-        usageWindowHint.Margin = new Thickness(0, 0, 0, 6);
-        settings.Children.Add(usageWindowHint);
         var languages = new[] { "system", "english", "simplifiedChinese", "italian" };
         var language = TrackedComboBox(new[] { T("system_default"), T("english"), T("simplified_chinese"), T("italian") }, Array.IndexOf(languages, State.Settings.Language));
         language.SelectionChanged += (_, _) => { if (language.SelectedIndex >= 0) _ = Run("language", language: languages[language.SelectedIndex]); };
         var languageRow = Pair(Text(T("language")), language); languageRow.Height = 48; settings.Children.Add(languageRow);
-        var experimentHeading = Text(T("settings_automation"), 14, bold: true); experimentHeading.Margin = new Thickness(0, 20, 0, 0); settings.Children.Add(experimentHeading);
-        Toggle(T("auto_reset"), State.Settings.AutoResetEnabled, value => _ = Run("autoReset", value: value));
-        var experimentHint = Text(T("auto_reset_hint"), 10.5, muted: true); experimentHint.TextWrapping = TextWrapping.Wrap; settings.Children.Add(experimentHint);
-        settings.Children.Add(Button(T("open_reset_log"), () => {
-            try {
-                System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(dataPath) { UseShellExecute = true });
-            } catch (Exception ex) { localError = ex.Message; Render(preserveScroll: true); }
-        }));
-        var lowUsageItems = Enumerable.Range(0, 100).Select(percent => percent == 0 ? T("low_usage_off") : $"{percent}%").ToArray();
-        var lowUsage = TrackedComboBox(lowUsageItems, State.Settings.LowUsageThreshold is int threshold and >= 1 and <= 99 ? threshold : 0);
-        AutomationProperties.SetName(lowUsage, T("low_usage_reminder"));
-        lowUsage.SelectionChanged += async (_, _) => {
-            if (lowUsage.SelectedIndex < 0) return;
-            try { await client.SetLowUsageThresholdAsync(lowUsage.SelectedIndex == 0 ? (int?)null : lowUsage.SelectedIndex); }
-            catch (Exception ex) { localError = ex.Message; Render(preserveScroll: true); }
-        };
-        var reminderRow = Pair(Text(T("low_usage_reminder")), lowUsage);
-        reminderRow.Height = 48;
-        settings.Children.Add(reminderRow);
-        var heading = Text(T("settings_updates"), 14, bold: true); heading.Margin = new Thickness(0, 20, 0, 0); settings.Children.Add(heading);
-        Toggle(T("automatically_check_updates"), native.AutomaticallyCheckUpdates, value => native.AutomaticallyCheckUpdates = value);
-        string hintText;
-        Button check;
-        if (native.IsInstalling) {
-            hintText = native.DownloadPercent is { } pct
-                ? T("update_downloading").Replace("%@", pct.ToString(CultureInfo.InvariantCulture))
-                : T("update_installing");
-            check = Button(T("cancel"), () => native.CancelUpdate());
-            check.IsEnabled = native.CanCancelInstall;
-        } else if (native.AvailableUpdate is { } available) {
-            hintText = native.UpdateError != null
-                ? T(native.UpdateError)
-                : T("update_available").Replace("%@", available.Version.ToString(3));
-            check = Button(T("update_action"), async () => await native.InstallUpdateAsync(
-                restartHooks,
-                launchedInBackground,
-                updatesRoot));
-            check.IsEnabled = !IsBusy && !State.IsAddingAccount;
-        } else {
-            hintText = T(native.UpdateError ?? "update_check_hint");
-            check = Button(T("check_for_updates"), async () => await native.CheckUpdatesAsync());
-            check.IsEnabled = !native.IsChecking && !IsBusy;
-        }
-        var hint = Text(hintText, 10.5, muted: true); hint.Margin = new Thickness(0, 0, 0, 12); hint.TextWrapping = TextWrapping.Wrap; settings.Children.Add(hint); settings.Children.Add(Rule());
-        var version = Pair(Text(T("current_version").Replace("%@", native.Version), 12), check); version.Margin = new Thickness(0, 12, 0, 0); settings.Children.Add(version); body.Children.Add(settings);
+        var safeHeading = Text(T("safe_mode_title"), 14, bold: true); safeHeading.Margin = new Thickness(0, 16, 0, 4); settings.Children.Add(safeHeading);
+        var safeDesc = Text(T("safe_mode_description"), 11, muted: true); safeDesc.TextWrapping = TextWrapping.Wrap; safeDesc.Margin = new Thickness(0, 0, 0, 12); settings.Children.Add(safeDesc);
+        settings.Children.Add(Rule());
+        var version = Text(T("current_version").Replace("%@", native.Version) + " · Safe", 12, muted: true); version.Margin = new Thickness(0, 12, 0, 0); settings.Children.Add(version); body.Children.Add(settings);
     }
 }

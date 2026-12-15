@@ -131,7 +131,8 @@ final class Host {
                 store: store,
                 codex: codex,
                 switchService: SwitchService(desktop: DesktopAdapter(host: self), store: store, codex: CredentialIdentity()),
-                subscriptionClient: LiveSubscriptionClient()
+                subscriptionClient: nil,
+                allowUsageAndSubscriptionQueries: false
             )
             controller = model
             await model.start()
@@ -141,12 +142,11 @@ final class Host {
                 self?.send(LowUsageEnvelope(title: title, message: message))
             }
             sendSnapshot(forceStrings: true)
-            await model.startBackgroundUsageRefresh()
             return
         }
         guard let model = controller else { throw HostError.message("Initialize the host first.") }
         switch request.command {
-        case "refresh": model.refreshWeeklyUsage()
+        case "refresh": break
         case "add": model.addAccount()
         case "cancelAdd": model.cancelAddingAccount()
         case "register": await model.registerCurrentAccount()
@@ -178,8 +178,7 @@ final class Host {
             guard let value = request.value else { throw HostError.message("Missing setting.") }
             await model.setShowsFiveHourUsage(value)
         case "autoReset":
-            guard let value = request.value else { throw HostError.message("Missing setting.") }
-            await model.setAutoResetEnabled(value)
+            await model.setAutoResetEnabled(false)
         case "statusBarUsageWindow":
             guard let raw = request.language, let window = StatusBarUsageWindow(rawValue: raw) else {
                 throw HostError.message("Invalid status bar usage window.")

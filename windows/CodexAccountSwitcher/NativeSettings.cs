@@ -24,10 +24,11 @@ public sealed class NativeSettings
     private readonly Action<Uri> openUri;
     private readonly Func<string?> currentProcessPath;
     private readonly string publicKeySpkiBase64;
+    private readonly bool allowUpdateCheck;
     private CancellationTokenSource? downloadCancellation;
 
     public NativeSettings()
-        : this(null, null, null, null, null, WindowsUpdater.PublicKeySpkiBase64)
+        : this(null, null, null, null, null, WindowsUpdater.PublicKeySpkiBase64, allowUpdateCheck: false)
     {
     }
 
@@ -37,7 +38,8 @@ public sealed class NativeSettings
         Func<ProcessStartInfo, Process?>? startProcess,
         Action<Uri>? openUri,
         Func<string?>? currentProcessPath,
-        string publicKeySpkiBase64)
+        string publicKeySpkiBase64,
+        bool allowUpdateCheck = true)
     {
         this.createHttpClient = createHttpClient ?? (timeout => new HttpClient { Timeout = timeout });
         this.canWriteToDirectory = canWriteToDirectory ?? WindowsUpdater.CanWriteToDirectory;
@@ -45,6 +47,7 @@ public sealed class NativeSettings
         this.openUri = openUri ?? (uri => Process.Start(new ProcessStartInfo(uri.AbsoluteUri) { UseShellExecute = true })?.Dispose());
         this.currentProcessPath = currentProcessPath ?? (() => Environment.ProcessPath);
         this.publicKeySpkiBase64 = publicKeySpkiBase64;
+        this.allowUpdateCheck = allowUpdateCheck;
     }
 
     public string Version => typeof(NativeSettings).Assembly.GetName().Version!.ToString(3);
@@ -60,8 +63,8 @@ public sealed class NativeSettings
     }
     public bool AutomaticallyCheckUpdates
     {
-        get { using var key = Registry.CurrentUser.OpenSubKey(Key); return key?.GetValue("AutomaticallyCheckUpdates") is not int number || number != 0; }
-        set { using var key = Registry.CurrentUser.CreateSubKey(Key); key.SetValue("AutomaticallyCheckUpdates", value ? 1 : 0); }
+        get => false;
+        set { using var key = Registry.CurrentUser.CreateSubKey(Key); key.SetValue("AutomaticallyCheckUpdates", 0); }
     }
     public AvailableWindowsUpdate? AvailableUpdate { get; private set; }
     public bool IsChecking { get; private set; }
@@ -73,7 +76,7 @@ public sealed class NativeSettings
 
     public async Task CheckUpdatesAsync()
     {
-        if (IsChecking || IsInstalling) return;
+        if (!allowUpdateCheck || IsChecking || IsInstalling) return;
         IsChecking = true;
         UpdateError = null;
         Changed?.Invoke();

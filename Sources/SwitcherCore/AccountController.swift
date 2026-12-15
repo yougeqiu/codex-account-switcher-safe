@@ -59,6 +59,7 @@ open class AccountController {
     private let store: AccountStore
     private let codex: any AccountClient
     private let subscriptionClient: (any SubscriptionClient)?
+    private let allowUsageAndSubscriptionQueries: Bool
     private let switchService: any SwitchServicing
     private var subscriptionAuthAttempts: [UUID: Date] = [:]
     private var hasStarted = false
@@ -81,12 +82,14 @@ open class AccountController {
         store: AccountStore,
         codex: any AccountClient,
         switchService: any SwitchServicing,
-        subscriptionClient: (any SubscriptionClient)? = nil
+        subscriptionClient: (any SubscriptionClient)? = nil,
+        allowUsageAndSubscriptionQueries: Bool = false
     ) {
         self.store = store
         self.codex = codex
         self.switchService = switchService
-        self.subscriptionClient = subscriptionClient
+        self.allowUsageAndSubscriptionQueries = allowUsageAndSubscriptionQueries
+        self.subscriptionClient = allowUsageAndSubscriptionQueries ? subscriptionClient : nil
     }
 
     private func prepareForMutation() {
@@ -187,7 +190,10 @@ open class AccountController {
         isMutating = true
         defer { isMutating = false }
         do {
-            let loadedSettings = try await store.loadSettings()
+            var loadedSettings = try await store.loadSettings()
+            if !allowUsageAndSubscriptionQueries {
+                loadedSettings.autoResetEnabled = false
+            }
             let loadedRegistry = try await store.loadRegistry()
             withBatchedUpdates {
                 settings = loadedSettings
@@ -195,20 +201,22 @@ open class AccountController {
             }
             try await syncActiveIdentity()
             await refreshSubscriptionSnapshots()
-            do {
-                let cache = try await store.loadUsageCache()
-                let cachedSubs = subscriptionClient != nil ? try await store.loadLiveSubscriptions() : [:]
-                withBatchedUpdates {
-                    apply(cache)
-                    for (id, value) in cachedSubs {
-                        subscriptionStates[id] = .cached(value)
+            if allowUsageAndSubscriptionQueries {
+                do {
+                    let cache = try await store.loadUsageCache()
+                    let cachedSubs = subscriptionClient != nil ? try await store.loadLiveSubscriptions() : [:]
+                    withBatchedUpdates {
+                        apply(cache)
+                        for (id, value) in cachedSubs {
+                            subscriptionStates[id] = .cached(value)
+                        }
                     }
+                } catch {
+                    reportError(error)
                 }
-            } catch {
-                reportError(error)
-            }
-            if settings.autoResetEnabled {
-                try await beginAutoReset(event: "resumed")
+                if settings.autoResetEnabled {
+                    try await beginAutoReset(event: "resumed")
+                }
             }
         } catch {
             reportError(error)
@@ -216,6 +224,7 @@ open class AccountController {
     }
 
     public func refreshWeeklyUsage() {
+        guard allowUsageAndSubscriptionQueries else { return }
         guard !isMutating, usageRefreshTask == nil else { return }
         hasPendingResetCheck = false
         let teardown = usageTeardownTask
@@ -244,6 +253,10 @@ open class AccountController {
     }
 
     public func startBackgroundUsageRefresh(every interval: Duration = .seconds(300)) async {
+        guard allowUsageAndSubscriptionQueries else {
+            await start()
+            return
+        }
         let generation = UUID()
         backgroundPollGeneration = generation
         isBackgroundUsageRefreshEnabled = true
@@ -732,6 +745,16 @@ open class AccountController {
     }
 
     public func setAutoResetEnabled(_ enabled: Bool) async {
+        guard allowUsageAndSubscriptionQueries else {
+            await enqueueSettingsUpdate({ $0.autoResetEnabled = false }) { [weak self] _ in
+                guard let self else { return }
+                self.resetExpiryTask?.cancel()
+                self.resetExpiryTask = nil
+                self.hasPendingResetCheck = false
+                self.autoReset = nil
+            }
+            return
+        }
         await enqueueSettingsUpdate({ $0.autoResetEnabled = enabled }) { [weak self] updated in
             guard let self else { return }
             self.resetExpiryTask?.cancel()

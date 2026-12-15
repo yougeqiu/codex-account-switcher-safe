@@ -512,7 +512,8 @@ private struct ControllerFixture {
         store = AccountStore(baseURL: root.appendingPathComponent("store"), activeHomeURL: active)
         client = FixtureClient()
         model = AccountController(store: store, codex: client,
-            switchService: SwitchService(desktop: NoopDesktop(), store: store, codex: client))
+            switchService: SwitchService(desktop: NoopDesktop(), store: store, codex: client),
+            allowUsageAndSubscriptionQueries: true)
     }
     func writeActiveCredential() throws {
         try TestAuthFixture.authJSON(

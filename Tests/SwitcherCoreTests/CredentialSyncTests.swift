@@ -8,7 +8,7 @@ struct CredentialSyncTests {
         defer { fixture.clean() }
         try fixture.writeLive("personal", token: "original")
         let client = CredentialClient(pausesPersonal: true)
-        let model = AccountController(store: fixture.store, codex: client, switchService: CredentialSwitch(store: fixture.store))
+        let model = AccountController(store: fixture.store, codex: client, switchService: CredentialSwitch(store: fixture.store), allowUsageAndSubscriptionQueries: true)
         await model.startBackgroundUsageRefresh(every: .seconds(3600))
         await client.waitForRead()
         model.stopBackgroundUsageRefresh()
@@ -23,7 +23,7 @@ struct CredentialSyncTests {
         defer { fixture.clean() }
         try fixture.writeLive("personal", token: "original")
         let client = CredentialClient()
-        let model = AccountController(store: fixture.store, codex: client, switchService: CredentialSwitch(store: fixture.store))
+        let model = AccountController(store: fixture.store, codex: client, switchService: CredentialSwitch(store: fixture.store), allowUsageAndSubscriptionQueries: true)
         await model.start()
         await client.pauseNextStop()
         model.stopBackgroundUsageRefresh()
@@ -46,7 +46,7 @@ struct CredentialSyncTests {
         let home = await fixture.store.profileHome(id: profile.id)
         let original = try Data(contentsOf: home.appendingPathComponent("auth.json"))
         let client = CredentialClient()
-        let model = AccountController(store: fixture.store, codex: client, switchService: CredentialSwitch(store: fixture.store))
+        let model = AccountController(store: fixture.store, codex: client, switchService: CredentialSwitch(store: fixture.store), allowUsageAndSubscriptionQueries: true)
         await model.start()
         try fixture.writeLive("personal", token: "rotated")
         model.refreshWeeklyUsage()
@@ -105,7 +105,7 @@ struct CredentialSyncTests {
         try fixture.bytes("workspace", token: "workspace-token").write(to: home.appendingPathComponent("auth.json"))
         try await fixture.store.addProfile(second)
         let client = CredentialClient(failsStop: true)
-        let model = AccountController(store: fixture.store, codex: client, switchService: CredentialSwitch(store: fixture.store))
+        let model = AccountController(store: fixture.store, codex: client, switchService: CredentialSwitch(store: fixture.store), allowUsageAndSubscriptionQueries: true)
         await model.start()
         let original = try Data(contentsOf: fixture.auth)
         await model.switchAccount(to: second.id)
@@ -163,7 +163,8 @@ struct CredentialSyncTests {
         let saved = await fixture.store.profileHome(id: profile.id).appending(path: "auth.json")
         let original = try Data(contentsOf: saved)
         let model = AccountController(store: fixture.store, codex: CredentialClient(),
-                                      switchService: CredentialSwitch(store: fixture.store))
+                                      switchService: CredentialSwitch(store: fixture.store),
+                                      allowUsageAndSubscriptionQueries: true)
         await model.start()
         try fixture.writeLive("workspace", token: "other")
         await model.registerCurrentAccount()
@@ -195,7 +196,7 @@ struct CredentialSyncTests {
         try fixture.writeLive("personal", token: "revoked")
         try await fixture.store.seedActiveProfile(profile)
         let client = CredentialClient()
-        let model = AccountController(store: fixture.store, codex: client, switchService: CredentialSwitch(store: fixture.store))
+        let model = AccountController(store: fixture.store, codex: client, switchService: CredentialSwitch(store: fixture.store), allowUsageAndSubscriptionQueries: true)
         await model.start()
         try fixture.writeLive("personal", token: "fresh")
         model.refreshWeeklyUsage()
@@ -217,7 +218,8 @@ struct CredentialSyncTests {
         try await fixture.store.addProfile(second)
         try fixture.writeLive("workspace", token: "fresh")
         let model = AccountController(store: fixture.store, codex: CredentialClient(),
-                                      switchService: CredentialSwitch(store: fixture.store))
+                                      switchService: CredentialSwitch(store: fixture.store),
+                                      allowUsageAndSubscriptionQueries: true)
         await model.start()
         #expect(model.activeAccountID == second.id)
         #expect(model.activeIdentityConfirmed)
@@ -237,7 +239,8 @@ struct CredentialSyncTests {
         let fixture = try CredentialFixture()
         defer { fixture.clean() }
         let model = AccountController(store: fixture.store, codex: CredentialClient(),
-                                      switchService: CredentialSwitch(store: fixture.store))
+                                      switchService: CredentialSwitch(store: fixture.store),
+                                      allowUsageAndSubscriptionQueries: true)
         await model.start()
         try fixture.writeLive("personal", token: "fresh")
         model.refreshWeeklyUsage()
@@ -270,7 +273,8 @@ struct CredentialSyncTests {
         let saved = await fixture.store.profileHome(id: profile.id).appending(path: "auth.json")
         let original = try Data(contentsOf: saved)
         let model = AccountController(store: fixture.store, codex: CredentialClient(),
-                                      switchService: CredentialSwitch(store: fixture.store))
+                                      switchService: CredentialSwitch(store: fixture.store),
+                                      allowUsageAndSubscriptionQueries: true)
         await model.start()
         try Data("private-token-malformed".utf8).write(to: fixture.auth)
         model.refreshWeeklyUsage()
@@ -289,7 +293,8 @@ struct CredentialSyncTests {
         try fixture.writeLive("personal", token: "fresh")
         try await fixture.store.seedActiveProfile(first)
         let model = AccountController(store: fixture.store, codex: CredentialClient(),
-                                      switchService: CredentialSwitch(store: fixture.store))
+                                      switchService: CredentialSwitch(store: fixture.store),
+                                      allowUsageAndSubscriptionQueries: true)
         await model.start()
         try fixture.writeLive("workspace", token: "fresh")
         await model.switchAccount(to: first.id)
@@ -311,7 +316,8 @@ struct CredentialSyncTests {
         try fixture.bytes("workspace", token: "old").write(to: home.appending(path: "auth.json"))
         try await fixture.store.addProfile(second)
         let model = AccountController(store: fixture.store, codex: CredentialClient(),
-                                      switchService: CredentialSwitch(store: fixture.store))
+                                      switchService: CredentialSwitch(store: fixture.store),
+                                      allowUsageAndSubscriptionQueries: true)
         await model.start()
         try fixture.writeLive("workspace", token: "fresh")
         await model.removeAccount(id: second.id)
@@ -333,7 +339,7 @@ struct CredentialSyncTests {
         try fixture.bytes("workspace", token: "fresh").write(to: secondHome.appending(path: "auth.json"))
         try await fixture.store.addProfile(second)
         let client = CredentialClient(pausesPersonal: true)
-        let model = AccountController(store: fixture.store, codex: client, switchService: CredentialSwitch(store: fixture.store))
+        let model = AccountController(store: fixture.store, codex: client, switchService: CredentialSwitch(store: fixture.store), allowUsageAndSubscriptionQueries: true)
         await model.start()
         model.refreshWeeklyUsage()
         await client.waitForRead()

@@ -283,6 +283,39 @@ struct BackgroundPollingAndSettingsTests {
         #expect(alert.title == "Low Codex Usage")
         #expect(alert.message == "Team Lead has 12% left in the 5h window.")
     }
+
+    @Test func safeModeDefaultDisablesPollingAndAutoReset() async throws {
+        let fixture = try PollingFixture(allowUsageAndSubscriptionQueries: false)
+        defer { fixture.clean() }
+        try fixture.writeActiveCredential()
+        try await fixture.model.setAutoResetEnabled(true)
+        await fixture.model.startBackgroundUsageRefresh(every: .milliseconds(25))
+        fixture.model.refreshWeeklyUsage()
+        await fixture.model.waitForWeeklyUsageRefresh()
+        try await Task.sleep(for: .milliseconds(80))
+        #expect(await fixture.client.readCount == 0)
+        #expect(await fixture.client.consumeCalls == 0)
+        #expect(!fixture.model.settings.autoResetEnabled)
+
+        let collector = HostLineCollector()
+        let host = Host(
+            environment: [
+                "CODEX_SWITCHER_DATA_HOME": fixture.storeURL.path,
+                "CODEX_HOME": fixture.active.path,
+            ],
+            writeOutput: { collector.append($0) }
+        )
+        defer { host.shutdown() }
+        host.accept(#"{"id":1,"command":"initialize"}"#)
+        await host.waitForIdle()
+        host.accept(#"{"id":2,"command":"refresh"}"#)
+        host.accept(#"{"id":3,"command":"autoReset","value":true}"#)
+        await host.waitForIdle()
+        let envelopes = try collector.drain()
+        let latestState = try #require(envelopes.last { $0.kind == "snapshot" }?.state)
+        #expect(!latestState.settings.autoResetEnabled)
+        #expect(host.controller?.usageStates.isEmpty == true)
+    }
 }
 
 @MainActor
@@ -294,7 +327,7 @@ private struct PollingFixture {
     let client: GatedPollingClient
     let model: AccountController
 
-    init() throws {
+    init(allowUsageAndSubscriptionQueries: Bool = true) throws {
         root = FileManager.default.temporaryDirectory.appendingPathComponent("switcher-poll-test-\(UUID())")
         storeURL = root.appendingPathComponent("store")
         active = root.appendingPathComponent("active")
@@ -304,7 +337,8 @@ private struct PollingFixture {
         model = AccountController(
             store: store,
             codex: client,
-            switchService: SwitchService(desktop: NoopDesktop(), store: store, codex: client)
+            switchService: SwitchService(desktop: NoopDesktop(), store: store, codex: client),
+            allowUsageAndSubscriptionQueries: allowUsageAndSubscriptionQueries
         )
     }
 
@@ -479,5 +513,6 @@ private struct DecodedHostProfile: Decodable {
 private struct DecodedHostSettings: Decodable {
     let language: String
     let showsMenuBarPercentage: Bool
+    let autoResetEnabled: Bool
     let lowUsageThreshold: Int?
 }

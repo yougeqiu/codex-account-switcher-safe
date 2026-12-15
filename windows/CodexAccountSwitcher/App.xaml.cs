@@ -36,7 +36,6 @@ public partial class App : Application
     private CoreClient? client;
     private NativeSettings? native;
     private MainWindow? window;
-    private DispatcherTimer? updates;
     private bool exiting;
     private bool updatingRestart;
 
@@ -99,10 +98,6 @@ public partial class App : Application
             await client.InitializeAsync();
             SystemEvents.PowerModeChanged += OnPowerModeChanged;
             if (!launchedInBackground) window.OpenWindow();
-            updates = new DispatcherTimer { Interval = TimeSpan.FromHours(1) };
-            updates.Tick += async (_, _) => { if (native.AutomaticallyCheckUpdates) await native.CheckUpdatesAsync(); };
-            updates.Start();
-            if (native.AutomaticallyCheckUpdates) _ = native.CheckUpdatesAsync();
         } catch (Exception ex) {
             MessageBox.Show(ex.Message, "Codex Account Switcher", MessageBoxButton.OK, MessageBoxImage.Error);
             await QuitAsync();
@@ -156,8 +151,6 @@ public partial class App : Application
     private async Task ReleaseRuntimeAsync()
     {
         exiting = true;
-        updates?.Stop();
-        updates = null;
         activationListener?.Unregister(null);
         activationListener = null;
         if (client != null) {
@@ -246,8 +239,6 @@ public partial class App : Application
     }
     private void OnPowerModeChanged(object sender, PowerModeChangedEventArgs e)
     {
-        if (e.Mode != PowerModes.Resume || Dispatcher.HasShutdownStarted) return;
-        Dispatcher.BeginInvoke(new Action(() => { if (!exiting) window?.RefreshUsage(); }));
     }
     private static bool IsDark() {
         using var key = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize");

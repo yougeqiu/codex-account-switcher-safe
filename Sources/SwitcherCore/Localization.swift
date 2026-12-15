@@ -179,6 +179,8 @@ public enum L10n {
             "active_unconfirmed": "Active account could not be confirmed",
             "switched_reopen_title": "Account switched",
             "switched_reopen_message": "The selected account is active, but Codex Desktop could not be reopened. Open Codex manually to continue.",
+            "safe_mode_title": "Safe Switcher Mode",
+            "safe_mode_description": "Quota polling, background account scanning, inactive token renewal, auto-reset, and official auto-updates are disabled. Only manual account management and switching are active.",
         ],
         .simplifiedChinese: [
             "settings_general": "通用",
@@ -284,6 +286,8 @@ public enum L10n {
             "active_unconfirmed": "无法确认当前账号",
             "switched_reopen_title": "账号已切换",
             "switched_reopen_message": "所选账号已经生效，但 Codex Desktop 未能重新打开。请手动打开 Codex 继续使用。",
+            "safe_mode_title": "安全纯切换模式",
+            "safe_mode_description": "已彻底禁用额度查询、后台扫号、未激活账号 Token 续期、自动重置及官方自动更新覆写，仅保留手动账号切换与本地管理。",
         ],
         .italian: [
             "settings_general": "Generali",
@@ -389,6 +393,8 @@ public enum L10n {
             "active_unconfirmed": "Impossibile verificare l'account attivo",
             "switched_reopen_title": "Account cambiato",
             "switched_reopen_message": "L'account selezionato è attivo, ma Codex Desktop non è stato riaperto. Apri Codex manualmente per continuare.",
+            "safe_mode_title": "Modalità sicura solo cambio",
+            "safe_mode_description": "Interrogazione quota, scansione account in background, rinnovo token inattivi, reset automatico e aggiornamenti ufficiali automatici sono disattivati.",
         ],
     ]
 }

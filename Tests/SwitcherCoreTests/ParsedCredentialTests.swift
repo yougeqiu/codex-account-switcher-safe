@@ -161,7 +161,8 @@ struct ParsedCredentialTests {
             store: store,
             codex: codex,
             switchService: SwitchService(desktop: NoopDesktop(), store: store, codex: codex),
-            subscriptionClient: subClient
+            subscriptionClient: subClient,
+            allowUsageAndSubscriptionQueries: true
         )
 
         await model.start()

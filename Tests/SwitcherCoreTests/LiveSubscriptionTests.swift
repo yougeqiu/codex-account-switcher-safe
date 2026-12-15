@@ -274,7 +274,7 @@ struct LiveSubscriptionTests {
         )
         let client = SubscriptionFixtureClient(value: latest)
         let codex = SubscriptionFixtureCodex()
-        let controller = AccountController(store: store, codex: codex, switchService: SubscriptionFixtureSwitch(), subscriptionClient: client)
+        let controller = AccountController(store: store, codex: codex, switchService: SubscriptionFixtureSwitch(), subscriptionClient: client, allowUsageAndSubscriptionQueries: true)
 
         await controller.start()
         #expect(controller.subscriptionStates.isEmpty)
@@ -303,7 +303,7 @@ struct LiveSubscriptionTests {
 
         // Reload retains cached subscription waiting for refresh, survives failures, and renews ONLY inactive 401 accounts.
         let newStore = AccountStore(baseURL: support, activeHomeURL: home)
-        let reloaded = AccountController(store: newStore, codex: codex, switchService: SubscriptionFixtureSwitch(), subscriptionClient: client)
+        let reloaded = AccountController(store: newStore, codex: codex, switchService: SubscriptionFixtureSwitch(), subscriptionClient: client, allowUsageAndSubscriptionQueries: true)
         await reloaded.start()
         #expect(reloaded.subscriptionStates[active.id] == .cached(latest))
         #expect(reloaded.subscriptionStates[active.id]?.displayedSubscription == latest)

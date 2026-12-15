@@ -76,25 +76,8 @@ internal static class Program
                 text.TextWrapping == TextWrapping.NoWrap && text.TextTrimming == TextTrimming.CharacterEllipsis && Equals(text.ToolTip, text.Text)),
                 "Account emails must stay on one line and expose the full address in a tooltip.");
             Assert(!All<TextBlock>(window).Any(text => text.Text == "当前"), "Home uses selection color, not active labels.");
-            Assert(All<TextBlock>(window).Any(text => text.Text == "重置次数: 2"), "Home shows the reported reset count beneath usage.");
-            Assert(All<TextBlock>(window).Any(text => text.Text == "重置次数: 未知"), "Missing reset count must not be shown as zero.");
-            var liveSubBlock = All<TextBlock>(window).SingleOrDefault(text => text.Text == "有效至 2099-10-17");
-            Assert(liveSubBlock != null && liveSubBlock.ToolTip is string liveTip
-                && liveTip.Contains("自动续费：已开启") && liveTip.Contains("欠费状态：否")
-                && liveTip.Contains("历史登录快照（非实时）"),
-                "Home shows live subscription primary line and full details in tooltip.");
-            var failedSubBlock = All<TextBlock>(window).SingleOrDefault(text => text.Text == "订阅日期：待同步 · 待更新");
-            Assert(failedSubBlock != null && failedSubBlock.ToolTip is string failedTip
-                && failedTip.Contains("刷新失败：Network timeout") && failedTip.Contains("历史登录快照（非实时）"),
-                "First-sync failure with historical snapshot keeps main line as pending needs-update and puts error + history in tooltip.");
-            simulatedNow = simulatedNow.AddMinutes(10);
-            window.RefreshIfVisible();
-            window.UpdateLayout();
-            Assert(All<TextBlock>(window).Any(text => text.Text == "有效至 2099-10-17 · 待更新"),
-                "Crossing the core staleAfter deadline updates the subscription line without a new network snapshot.");
-            simulatedNow = simulatedNow.AddMinutes(-10);
-            window.RefreshIfVisible();
-            window.UpdateLayout();
+            Assert(!All<TextBlock>(window).Any(text => text.Text.Contains("重置次数") || text.Text.Contains("用量暂不可用") || text.Text.Contains("待同步")),
+                "Safe mode home must hide quota bars, reset credits, and live subscription polling rows.");
             var target = All<Button>(window).Single(button => button.Content is Grid && System.Windows.Automation.AutomationProperties.GetName(button) == "studio@example.test");
             target.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             Assert(window.CurrentPage == "switch", "Selecting a row must open an in-place confirmation.");
@@ -136,67 +119,22 @@ internal static class Program
             Assert(All<TextBlock>(window).Any(text => text.Text == "personal@example.test"), "A note must retain the identifiable email.");
             window.Navigate("settings"); Render(window, Path.Combine(output, "settings-zh.png"));
             var languagePicker = All<ComboBox>(window).Single(box => box.Items.Contains("Italiano"));
-            var fiveHour = All<CheckBox>(window).Single(toggle => System.Windows.Automation.AutomationProperties.GetName(toggle) == "显示 5 小时用量");
-            fiveHour.IsChecked = true; fiveHour.RaiseEvent(new RoutedEventArgs(CheckBox.ClickEvent));
-            Assert(client.Commands.Single() == "fiveHour:True", "Settings must save immediately.");
-            var experiment = All<CheckBox>(window).Single(toggle => System.Windows.Automation.AutomationProperties.GetName(toggle) == client.State.Text("auto_reset"));
-            Assert(experiment.IsChecked == false, "Auto-reset must default to off.");
-            experiment.IsChecked = true; experiment.RaiseEvent(new RoutedEventArgs(CheckBox.ClickEvent));
-            Assert(client.Commands.SequenceEqual(new[] { "fiveHour:True", "autoReset:True" }),
-                "The auto-reset toggle must send the setting to the shared host.");
             languagePicker.SelectedItem = "Italiano";
             Assert(client.Commands.Last() == "language:italian", "Selecting Italian must reach the shared host.");
-            var reminder = All<ComboBox>(window).Single(box => System.Windows.Automation.AutomationProperties.GetName(box) == "低额度提醒");
-            Assert(reminder.SelectedItem as string == "关闭", "Low usage reminders must start off.");
-            reminder.SelectedItem = "10%";
-            Assert(client.Commands.Last() == "lowUsageThreshold:10", "Selecting a threshold must reach the shared host.");
-            Assert(All<TextBlock>(window).Any(text => text.Text == client.State.Text("auto_reset_hint")),
-                "Settings must disclose real reset consumption and runtime requirements.");
-            Assert(All<TextBlock>(window).Any(text => text.Text == client.State.Text("status_bar_usage_window_hint")),
-                "Settings must disclose weekly fallback when five-hour quota is unavailable.");
+            Assert(All<TextBlock>(window).Any(text => text.Text == client.State.Text("safe_mode_title")),
+                "Settings must display the Safe Switcher Mode notice.");
+            Assert(All<TextBlock>(window).Any(text => text.Text == client.State.Text("safe_mode_description")),
+                "Settings must explain disabled quota/scan/auto-reset/auto-update behaviors.");
+            Assert(All<TextBlock>(window).Any(text => text.Text.Contains(" · Safe")),
+                "Version label must indicate Safe build.");
+            Assert(!All<CheckBox>(window).Any(toggle => System.Windows.Automation.AutomationProperties.GetName(toggle) == client.State.Text("auto_reset")),
+                "Safe mode settings must omit auto-reset toggle.");
+            Assert(!All<CheckBox>(window).Any(toggle => System.Windows.Automation.AutomationProperties.GetName(toggle) == client.State.Text("automatically_check_updates")),
+                "Safe mode settings must omit automatic update toggle.");
             Assert(!All<TextBlock>(window).Any(text => text.Text is "保存" or "Save"), "Settings must not have a Save flow.");
-            client.State = client.State with { Settings = client.State.Settings with { ShowsFiveHourUsage = true, AutoResetEnabled = true } };
-            window.Navigate("settings"); Render(window, Path.Combine(output, "settings-auto-reset-enabled-zh.png"));
-            Assert(All<CheckBox>(window).Single(toggle => System.Windows.Automation.AutomationProperties.GetName(toggle) == client.State.Text("auto_reset")).IsChecked == true,
-                "The auto-reset toggle must reflect the persisted setting.");
-            window.Navigate("accounts"); Render(window, Path.Combine(output, "accounts-five-hour-zh.png"));
-            Assert(All<TextBlock>(window).Count(text => text.Text == "5 小时") == 2, "Five-hour view must be per account.");
+            window.Navigate("accounts"); Render(window, Path.Combine(output, "accounts-note-zh.png"));
             Assert(All<TextBlock>(window).Any(text => text.Text == "工作") && All<TextBlock>(window).Any(text => text.Text == "personal@example.test"),
                 "Home must render the saved note and identifiable email.");
-
-            // Mixed weekly-only + dual-window layout and visible stale usage warning parity.
-            const string staleMessage = "Quota refresh failed: temporary timeout";
-            var originalAccounts = client.State.Accounts;
-            var mixedAccounts = new[] {
-                originalAccounts[0] with {
-                    Usage = originalAccounts[0].Usage! with { FiveHourRemainingPercent = null, FiveHourResetsAt = null },
-                    UsageStatus = "stale",
-                    UsageError = staleMessage,
-                },
-                originalAccounts[1],
-            };
-            client.State = client.State with { Accounts = mixedAccounts };
-            window.Navigate("accounts");
-            window.UpdateLayout();
-            Assert(All<TextBlock>(window).Count(text => text.Text == "5 小时") == 1,
-                "Weekly-only accounts must omit the 5-hour row while dual-window accounts still render it.");
-            Assert(All<TextBlock>(window).Count(text => text.Text == "7 天") == 2,
-                "Both weekly-only and dual-window accounts must render the 7-day row.");
-            Assert(All<TextBlock>(window).Any(text => text.Text == "\uE7BA"
-                && System.Windows.Automation.AutomationProperties.GetName(text) == staleMessage
-                && Equals(text.ToolTip, staleMessage)),
-                "Expanded view must show a visible accessible warning when cached usage is stale.");
-            client.State = client.State with { Settings = client.State.Settings with { ShowsFiveHourUsage = false } };
-            window.Navigate("accounts");
-            window.UpdateLayout();
-            Assert(All<TextBlock>(window).Any(text => text.Text == "\uE7BA"
-                && System.Windows.Automation.AutomationProperties.GetName(text) == staleMessage
-                && Equals(text.ToolTip, staleMessage)),
-                "Compact view must show a visible accessible warning when cached usage is stale.");
-            client.State = client.State with {
-                Accounts = originalAccounts,
-                Settings = client.State.Settings with { ShowsFiveHourUsage = true },
-            };
             window.Navigate("accounts");
             window.UpdateLayout();
             var closed = false; window.Closed += (_, _) => closed = true;
@@ -506,6 +444,8 @@ internal static class Program
                 ["update_downloading"] = "正在下载更新… %@%", ["update_download_failed"] = "更新下载失败。",
                 ["update_verify_failed"] = "更新签名校验失败，已丢弃安装包。", ["update_readonly_fallback"] = "当前目录不可写，已改为打开下载页面。",
                 ["current_version"] = "当前版本 %@", ["check_for_updates"] = "检查更新", ["cancel"] = "取消", ["switch"] = "切换账号",
+                ["safe_mode_title"] = "安全纯切换模式",
+                ["safe_mode_description"] = "已彻底禁用额度查询、后台扫号、未激活账号 Token 续期、自动重置及官方自动更新覆写，仅保留手动账号切换与本地管理。",
                 ["switch_title"] = "切换到 %@？", ["switch_body_windows"] = "将强制结束 Codex Desktop 及其子进程，然后重新打开 Desktop。正在运行的任务会被中断，未保存的状态可能丢失。请先完成或停止 Desktop 任务再切换。独立启动的 CLI 会话保持运行，新 CLI 会话将使用所选账号。"
             });
         }
