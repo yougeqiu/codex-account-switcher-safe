@@ -67,7 +67,12 @@ internal static class DesktopCloseChecks
             StopFixture(oldExecutable);
             StopFixture(newExecutable);
             StopFixture(Path.Combine(Path.GetDirectoryName(newExecutable)!, "codex.exe"));
-            SecureFiles.DeleteOwnedDirectory(Path.GetTempPath(), root);
+            for (var attempt = 0; attempt < 10; attempt++)
+            {
+                try { SecureFiles.DeleteOwnedDirectory(Path.GetTempPath(), root); break; }
+                catch (UnauthorizedAccessException) when (attempt < 9) { await Task.Delay(200); }
+                catch (IOException) when (attempt < 9) { await Task.Delay(200); }
+            }
         }
     }
 
