@@ -73,6 +73,28 @@ struct AccountControllerTests {
         #expect(emptyEmailProfile.confirmationTitle == "Pinned")
     }
 
+    @Test func prepareNewLoginClearsActiveAuthWithoutDeletingSavedAccountsOrHistory() async throws {
+        let fixture = try ControllerFixture()
+        defer { fixture.clean() }
+        try fixture.writeActiveCredential()
+        let historyFile = fixture.active.appendingPathComponent("history.jsonl")
+        try Data("{\"prompt\":\"keep\"}\n".utf8).write(to: historyFile)
+        await fixture.model.start()
+        let activeID = try #require(fixture.model.activeAccountID)
+
+        await fixture.model.prepareNewLogin()
+
+        #expect(fixture.model.visibleError == nil)
+        #expect(fixture.model.activeAccountID == nil)
+        #expect(fixture.model.activeIdentityConfirmed)
+        #expect(fixture.model.accounts.map(\.id) == [activeID])
+        #expect(!FileManager.default.fileExists(atPath: fixture.active.appendingPathComponent("auth.json").path))
+        #expect(FileManager.default.fileExists(atPath: historyFile.path))
+        let backupAuth = fixture.root
+            .appendingPathComponent("store/accounts/\(activeID.uuidString)/auth.json")
+        #expect(FileManager.default.fileExists(atPath: backupAuth.path))
+    }
+
     @Test func startupHandlesEmptyAndImportsLocalLoginOnce() async throws {
         let fixture = try ControllerFixture()
         defer { fixture.clean() }

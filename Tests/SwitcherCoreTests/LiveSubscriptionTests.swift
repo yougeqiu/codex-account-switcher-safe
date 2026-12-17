@@ -81,6 +81,7 @@ private actor SubscriptionFixtureCodex: AccountClient {
 
 private struct SubscriptionFixtureSwitch: SwitchServicing {
     func switchAccount(to targetID: UUID) async throws { throw SubscriptionFixtureError.unavailable }
+    func prepareNewLogin() async throws { throw SubscriptionFixtureError.unavailable }
 }
 
 struct LiveSubscriptionTests {

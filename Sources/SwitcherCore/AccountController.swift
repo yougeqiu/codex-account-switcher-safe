@@ -608,6 +608,50 @@ open class AccountController {
         }
     }
 
+    public func prepareNewLogin() async {
+        guard !isMutating, !isAddingAccount else { return }
+        isMutating = true
+        defer { isMutating = false; refreshWeeklyUsage() }
+        do {
+            try await cancelUsageRefresh()
+            try await syncActiveIdentity()
+            try await switchService.prepareNewLogin()
+            let registry = try await store.loadRegistry()
+            withBatchedUpdates {
+                apply(registry)
+                activeIdentityConfirmed = true
+            }
+            await refreshSubscriptionSnapshots()
+        } catch let error as OperationError {
+            if error.stage == .reopenDesktop {
+                do {
+                    let registry = try await store.loadRegistry()
+                    withBatchedUpdates {
+                        apply(registry)
+                        activeIdentityConfirmed = registry.activeAccountID != nil || accounts.isEmpty
+                    }
+                } catch {
+                    reportError(error)
+                    return
+                }
+                visibleError = OperationError(
+                    stage: .reopenDesktop,
+                    titleKey: "prepare_new_login_reopen_title",
+                    messageKey: "prepare_new_login_reopen_message",
+                    message: text("prepare_new_login_reopen_message"),
+                    underlyingDescription: error.underlyingDescription
+                )
+            } else {
+                withBatchedUpdates {
+                    if error.stage == .saveCurrentCredential { activeIdentityConfirmed = false }
+                    visibleError = error
+                }
+            }
+        } catch {
+            reportError(error)
+        }
+    }
+
     public func addAccount() {
         guard !isMutating, !isAddingAccount else { return }
         withBatchedUpdates {

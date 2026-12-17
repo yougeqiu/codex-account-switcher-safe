@@ -74,6 +74,54 @@ struct SwitchServiceTests {
             Issue.record("Expected OperationError, got \(error)")
         }
     }
+
+    @Test func prepareNewLoginBacksUpClearsCredentialAndReopensDesktop() async throws {
+        let fixture = SwitchFixture(failure: nil)
+
+        try await fixture.service.prepareNewLogin()
+
+        #expect(await fixture.recorder.snapshot() == [.closeDesktop, .saveCurrentCredential, .commitActiveAccountID, .reopenDesktop])
+        #expect(await fixture.store.registryWasReadBeforeCredentialMutation())
+        #expect(await fixture.store.savedCredentialOwner(for: fixture.original.id) == fixture.original.id)
+        #expect(await !fixture.store.activeCredentialExists())
+        #expect(await fixture.store.activeAccountID() == nil)
+        #expect(await fixture.store.restoredProfileIDs().isEmpty)
+    }
+
+    @Test func prepareNewLoginRestoresCredentialIfClearingActiveAccountFails() async {
+        let fixture = SwitchFixture(failure: .commitActiveAccountID)
+
+        do {
+            try await fixture.service.prepareNewLogin()
+            Issue.record("Expected commitActiveAccountID stage to fail")
+        } catch let error as OperationError {
+            #expect(error.stage == .commitActiveAccountID)
+        } catch {
+            Issue.record("Expected OperationError, got \(error)")
+        }
+
+        #expect(await fixture.store.activeCredentialExists())
+        #expect(await fixture.store.credentialOwner() == fixture.original.id)
+        #expect(await fixture.store.activeAccountID() == fixture.original.id)
+        #expect(await fixture.store.restoredProfileIDs() == [fixture.original.id])
+    }
+
+    @Test func prepareNewLoginStillCompletesWhenReopenDesktopFails() async {
+        let fixture = SwitchFixture(failure: .reopenDesktop)
+
+        do {
+            try await fixture.service.prepareNewLogin()
+            Issue.record("Expected reopenDesktop stage to fail")
+        } catch let error as OperationError {
+            #expect(error.stage == .reopenDesktop)
+        } catch {
+            Issue.record("Expected OperationError, got \(error)")
+        }
+
+        #expect(await !fixture.store.activeCredentialExists())
+        #expect(await fixture.store.activeAccountID() == nil)
+        #expect(await fixture.store.restoredProfileIDs().isEmpty)
+    }
 }
 
 private struct InjectedFailure: LocalizedError, Sendable {
@@ -109,7 +157,6 @@ private struct FakeDesktop: DesktopControlling {
 }
 
 private actor FakeStore: AccountStoring {
-    func clearActiveCredential() {}
     let recorder: CallRecorder
     let failure: SwitchStage?
     let restoreFails: Bool
@@ -117,7 +164,8 @@ private actor FakeStore: AccountStoring {
     let target: AccountProfile
 
     private var currentCredentialOwner: UUID
-    private var registryActiveID: UUID
+    private var activeCredentialPresent = true
+    private var registryActiveID: UUID?
     private var restoreIDs: [UUID] = []
     private var savedCredentialOwners: [UUID: UUID]
     private var didReadRegistry = false
@@ -151,13 +199,18 @@ private actor FakeStore: AccountStoring {
     }
 
     func activeCodexHome() -> URL { URL(fileURLWithPath: "/tmp/active") }
-    func activeCredentialExists() -> Bool { true }
+    func activeCredentialExists() -> Bool { activeCredentialPresent }
+
+    func clearActiveCredential() throws {
+        activeCredentialPresent = false
+    }
 
     func saveCurrentCredential() async throws {
         await recorder.append(.saveCurrentCredential)
         guard didReadRegistry else { throw MissingOriginalPreflight() }
         readRegistryBeforeCredentialMutation = true
         if failure == .saveCurrentCredential { throw InjectedFailure(stage: .saveCurrentCredential) }
+        guard let registryActiveID else { throw AccountStoreError.activeProfileMissing }
         savedCredentialOwners[registryActiveID] = currentCredentialOwner
     }
 
@@ -165,12 +218,14 @@ private actor FakeStore: AccountStoring {
         await recorder.append(.activateTargetCredential)
         if failure == .activateTargetCredential { throw InjectedFailure(stage: .activateTargetCredential) }
         currentCredentialOwner = id
+        activeCredentialPresent = true
     }
 
     func restoreActiveCredential(id: UUID) throws {
         if restoreFails { throw InjectedRestorationFailure() }
         restoreIDs.append(id)
         currentCredentialOwner = id
+        activeCredentialPresent = true
     }
 
     func commitActiveAccountID(_ id: UUID) async throws {
@@ -179,8 +234,14 @@ private actor FakeStore: AccountStoring {
         registryActiveID = id
     }
 
+    func clearActiveAccountID() async throws {
+        await recorder.append(.commitActiveAccountID)
+        if failure == .commitActiveAccountID { throw InjectedFailure(stage: .commitActiveAccountID) }
+        registryActiveID = nil
+    }
+
     func credentialOwner() -> UUID { currentCredentialOwner }
-    func activeAccountID() -> UUID { registryActiveID }
+    func activeAccountID() -> UUID? { registryActiveID }
     func restoredProfileIDs() -> [UUID] { restoreIDs }
     func savedCredentialOwner(for id: UUID) -> UUID? { savedCredentialOwners[id] }
     func registryWasReadBeforeCredentialMutation() -> Bool { readRegistryBeforeCredentialMutation }

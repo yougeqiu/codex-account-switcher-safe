@@ -142,4 +142,7 @@ private struct LayoutSwitch: SwitchServicing {
     func switchAccount(to targetID: UUID) async throws {
         throw CodexClientError.loginFailed("Layout test must not switch accounts")
     }
+    func prepareNewLogin() async throws {
+        throw CodexClientError.loginFailed("Layout test must not sign out")
+    }
 }

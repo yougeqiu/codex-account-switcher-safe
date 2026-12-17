@@ -117,6 +117,17 @@ internal static class Program
             Assert(window.CurrentPage == "manage", "Saving a note must return to Manage.");
             Assert(All<TextBlock>(window).Any(text => text.Text == "工作"), "Saving a note must update the Manage list.");
             Assert(All<TextBlock>(window).Any(text => text.Text == "personal@example.test"), "A note must retain the identifiable email.");
+            var prepareButton = All<Button>(window).Single(button => System.Windows.Automation.AutomationProperties.GetName(button) == client.State.Text("prepare_new_login"));
+            prepareButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            window.UpdateLayout();
+            Assert(window.CurrentPage == "prepareNewLogin", "Clicking Safe Sign Out must open an in-place confirmation.");
+            Assert(!client.Commands.Any(command => command.StartsWith("prepareNewLogin:")), "Safe Sign Out must not execute before confirmation.");
+            Assert(All<TextBlock>(window).Any(text => text.Text.Contains(".codex\\auth.json")), "Confirmation must explain that only .codex\\auth.json is removed locally.");
+            All<Button>(window).Single(button => System.Windows.Automation.AutomationProperties.GetName(button) == client.State.Text("prepare_new_login_confirm"))
+                .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            window.UpdateLayout();
+            Assert(window.CurrentPage == "manage", "Confirming Safe Sign Out must return to Manage.");
+            Assert(client.Commands.Last() == "prepareNewLogin:", "Confirming Safe Sign Out must dispatch the prepareNewLogin command.");
             window.Navigate("settings"); Render(window, Path.Combine(output, "settings-zh.png"));
             var languagePicker = All<ComboBox>(window).Single(box => box.Items.Contains("Italiano"));
             languagePicker.SelectedItem = "Italiano";
@@ -446,6 +457,10 @@ internal static class Program
                 ["current_version"] = "当前版本 %@", ["check_for_updates"] = "检查更新", ["cancel"] = "取消", ["switch"] = "切换账号",
                 ["safe_mode_title"] = "安全纯切换模式",
                 ["safe_mode_description"] = "已彻底禁用额度查询、后台扫号、未激活账号 Token 续期、自动重置及官方自动更新覆写，仅保留手动账号切换与本地管理。",
+                ["prepare_new_login"] = "安全退出（仅删凭证，准备新登录）",
+                ["prepare_new_login_title"] = "安全退出当前登录？",
+                ["prepare_new_login_body_windows"] = "此操作会先备份当前激活凭证、关闭 Codex Desktop，然后仅删除本地 .codex\\auth.json（不向服务器发起注销，不吊销已存账号的登录态），并保留历史记录与所有切号器备份，最后重新打开 Codex 进入登录页。",
+                ["prepare_new_login_confirm"] = "安全退出并重开 Codex",
                 ["switch_title"] = "切换到 %@？", ["switch_body_windows"] = "将强制结束 Codex Desktop 及其子进程，然后重新打开 Desktop。正在运行的任务会被中断，未保存的状态可能丢失。请先完成或停止 Desktop 任务再切换。独立启动的 CLI 会话保持运行，新 CLI 会话将使用所选账号。"
             });
         }

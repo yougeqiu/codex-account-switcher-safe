@@ -16,6 +16,7 @@ public protocol AccountStoring: Sendable {
     func activateTargetCredential(id: UUID) async throws
     func restoreActiveCredential(id: UUID) async throws
     func commitActiveAccountID(_ id: UUID) async throws
+    func clearActiveAccountID() async throws
 }
 
 public actor AccountStore: AccountStoring {
@@ -664,6 +665,7 @@ public actor AccountStore: AccountStoring {
     public func clearActiveCredential() throws {
         let path = activeHomeURL.appending(path: "auth.json")
         try checkPath(path)
+        guard fileManager.fileExists(atPath: path.path) else { return }
         try fileManager.removeItem(at: path)
     }
 
@@ -691,6 +693,13 @@ public actor AccountStore: AccountStoring {
         }
         current.activeAccountID = id
         current.accounts[index].lastUsedAt = Date()
+        try saveRegistry(current)
+    }
+
+    public func clearActiveAccountID() throws {
+        var current = try loadRegistry()
+        guard current.activeAccountID != nil else { return }
+        current.activeAccountID = nil
         try saveRegistry(current)
     }
 

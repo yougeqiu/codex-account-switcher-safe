@@ -387,6 +387,10 @@ private struct CredentialSwitch: SwitchServicing {
         try await store.activateTargetCredential(id: id)
         try await store.commitActiveAccountID(id)
     }
+    func prepareNewLogin() async throws {
+        try await store.clearActiveCredential()
+        try await store.clearActiveAccountID()
+    }
 }
 
 private actor CredentialClient: AccountClient {

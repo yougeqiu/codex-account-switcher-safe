@@ -74,7 +74,7 @@ public sealed class MainWindow : Window
                 stalenessTimer.Stop();
             }
         };
-        PreviewKeyDown += (_, e) => { if (e.Key == Key.Escape && !IsBusy && page != "accounts") { Navigate(page is "remove" or "note" ? "manage" : "accounts"); e.Handled = true; } };
+        PreviewKeyDown += (_, e) => { if (e.Key == Key.Escape && !IsBusy && page != "accounts") { Navigate(page is "remove" or "note" or "prepareNewLogin" ? "manage" : "accounts"); e.Handled = true; } };
         Closing += (_, e) => {
             if (closingForExit) return;
             e.Cancel = true;
@@ -156,15 +156,15 @@ public sealed class MainWindow : Window
             heading.Margin = new Thickness(20, 16, 20, 16); body.Children.Add(heading);
         } else {
             var header = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(20, 16, 20, 16) };
-            header.Children.Add(Button("", () => Navigate(page is "remove" or "note" ? "manage" : "accounts"), "\uE72B"));
+            header.Children.Add(Button("", () => Navigate(page is "remove" or "note" or "prepareNewLogin" ? "manage" : "accounts"), "\uE72B"));
             AutomationProperties.SetName(header.Children[0], T("back"));
             var title = target != null && page is "switch" or "remove"
                 ? T(page + "_title").Replace("%@", target.Profile.ConfirmationTitle)
-                : T(page switch { "settings" => "settings", "note" => "edit_account_note", _ => "accounts" });
+                : T(page switch { "settings" => "settings", "note" => "edit_account_note", "prepareNewLogin" => "prepare_new_login_title", _ => "accounts" });
             var heading = Text(title, 20, bold: true); heading.Margin = new Thickness(12, 0, 0, 0); header.Children.Add(heading);
             body.Children.Add(header);
         }
-        if (page is "switch" or "remove") Confirmation(body);
+        if (page is "switch" or "remove" or "prepareNewLogin") Confirmation(body);
         else if (page == "settings") Settings(body);
         else if (page == "note" && target is { } edited) EditNote(body, edited.Profile);
         else Accounts(body, page == "manage");
@@ -291,7 +291,13 @@ public sealed class MainWindow : Window
             actions.Children.Add(addRow);
             var register = Button(T("register_current_account"), () => _ = Run("register"));
             register.IsEnabled &= !State.IsAddingAccount; register.HorizontalAlignment = HorizontalAlignment.Left;
-            actions.Children.Add(register); body.Children.Add(actions);
+            actions.Children.Add(register);
+            var prepareNewLogin = Button(T("prepare_new_login"), () => { target = null; Navigate("prepareNewLogin"); }, "\uE7E8");
+            prepareNewLogin.IsEnabled &= !State.IsAddingAccount;
+            prepareNewLogin.Margin = new Thickness(0, 8, 0, 0);
+            prepareNewLogin.HorizontalAlignment = HorizontalAlignment.Left;
+            actions.Children.Add(prepareNewLogin);
+            body.Children.Add(actions);
         }
     }
 
@@ -335,20 +341,20 @@ public sealed class MainWindow : Window
 
     private void Confirmation(StackPanel body)
     {
-        if (target == null) return;
+        if (page != "prepareNewLogin" && target == null) return;
         var content = new StackPanel { Margin = new Thickness(20, 0, 20, 20) };
-        if (target.Profile.LabeledEmail is { } email) {
+        if (target?.Profile.LabeledEmail is { } email) {
             var address = Text(email, 12, muted: true);
             address.ToolTip = email;
             address.Margin = new Thickness(0, 0, 0, 8);
             content.Children.Add(address);
         }
-        var copy = T(page == "switch" ? "switch_body_windows" : "remove_body_windows");
+        var copy = T(page switch { "switch" => "switch_body_windows", "prepareNewLogin" => "prepare_new_login_body_windows", _ => "remove_body_windows" });
         var text = Text(copy, 13, muted: true); text.TextWrapping = TextWrapping.Wrap; text.Margin = new Thickness(0, 0, 0, 14); content.Children.Add(text);
         var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right };
-        buttons.Children.Add(Button(T("cancel"), () => Navigate(page == "remove" ? "manage" : "accounts")));
-        var command = page; var id = target.Profile.Id;
-        var confirm = Button(T(command), () => { Navigate(command == "remove" ? "manage" : "accounts"); _ = Run(command, id); });
+        buttons.Children.Add(Button(T("cancel"), () => Navigate(page is "remove" or "prepareNewLogin" ? "manage" : "accounts")));
+        var command = page; var id = target?.Profile.Id;
+        var confirm = Button(T(command == "prepareNewLogin" ? "prepare_new_login_confirm" : command), () => { Navigate(command is "remove" or "prepareNewLogin" ? "manage" : "accounts"); _ = Run(command, id); });
         confirm.Margin = new Thickness(8, 0, 0, 0); confirm.BorderBrush = B("Accent"); confirm.IsDefault = true; buttons.Children.Add(confirm); content.Children.Add(buttons); body.Children.Add(content);
     }
     private ComboBox TrackedComboBox(string[] items, int selectedIndex)

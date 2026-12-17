@@ -13,6 +13,7 @@ public protocol CodexIdentityReading: Sendable {
 
 public protocol SwitchServicing: Sendable {
     func switchAccount(to targetID: UUID) async throws
+    func prepareNewLogin() async throws
 }
 
 public struct SwitchService: SwitchServicing {
@@ -26,31 +27,13 @@ public struct SwitchService: SwitchServicing {
 
     public func switchAccount(to targetID: UUID) async throws {
         let target: AccountProfile
-        let originalActiveID: UUID?
-        let originalProfile: AccountProfile?
         do {
             target = try await store.profile(id: targetID)
         } catch {
             throw OperationError.stage(.activateTargetCredential, error)
         }
 
-        do {
-            let registry = try await store.loadRegistry()
-            originalActiveID = registry.activeAccountID
-            if let activeID = registry.activeAccountID {
-                guard let profile = registry.accounts.first(where: { $0.id == activeID }) else {
-                    throw AccountStoreError.activeProfileMissing
-                }
-                originalProfile = profile
-            } else {
-                guard await !store.activeCredentialExists() else {
-                    throw AccountStoreError.activeProfileMissing
-                }
-                originalProfile = nil
-            }
-        } catch {
-            throw OperationError.stage(.saveCurrentCredential, error)
-        }
+        let (originalActiveID, originalProfile) = try await loadOriginalActiveState()
 
         do {
             try await desktop.closeDesktop()
@@ -58,19 +41,7 @@ public struct SwitchService: SwitchServicing {
             throw OperationError.stage(.closeDesktop, error)
         }
 
-        do {
-            if let originalProfile {
-                let identity = try await codex.readIdentity(profileHome: await store.activeCodexHome())
-                guard identity.matches(originalProfile) else {
-                    throw AccountStoreError.activeCredentialMismatch
-                }
-                try await store.saveCurrentCredential()
-            } else if await store.activeCredentialExists() {
-                throw AccountStoreError.activeCredentialMismatch
-            }
-        } catch {
-            throw OperationError.stage(.saveCurrentCredential, error)
-        }
+        try await backupCurrentCredentialAfterClose(originalProfile: originalProfile, requireExistingIfActive: true)
 
         do {
             try await store.activateTargetCredential(id: targetID)
@@ -105,6 +76,79 @@ public struct SwitchService: SwitchServicing {
             try await desktop.reopenDesktop()
         } catch {
             throw OperationError.stage(.reopenDesktop, error)
+        }
+    }
+
+    public func prepareNewLogin() async throws {
+        let (originalActiveID, originalProfile) = try await loadOriginalActiveState()
+
+        do {
+            try await desktop.closeDesktop()
+        } catch {
+            throw OperationError.stage(.closeDesktop, error)
+        }
+
+        try await backupCurrentCredentialAfterClose(originalProfile: originalProfile, requireExistingIfActive: false)
+
+        do {
+            try await store.clearActiveCredential()
+        } catch {
+            throw OperationError.stage(.saveCurrentCredential, error)
+        }
+
+        do {
+            try await store.clearActiveAccountID()
+        } catch {
+            throw await restoringOriginalCredential(
+                originalActiveID: originalActiveID,
+                failedStage: .commitActiveAccountID,
+                originalError: error
+            )
+        }
+
+        do {
+            try await desktop.reopenDesktop()
+        } catch {
+            throw OperationError.stage(.reopenDesktop, error)
+        }
+    }
+
+    private func loadOriginalActiveState() async throws -> (UUID?, AccountProfile?) {
+        do {
+            let registry = try await store.loadRegistry()
+            if let activeID = registry.activeAccountID {
+                guard let profile = registry.accounts.first(where: { $0.id == activeID }) else {
+                    throw AccountStoreError.activeProfileMissing
+                }
+                return (activeID, profile)
+            }
+            guard await !store.activeCredentialExists() else {
+                throw AccountStoreError.activeProfileMissing
+            }
+            return (nil, nil)
+        } catch {
+            throw OperationError.stage(.saveCurrentCredential, error)
+        }
+    }
+
+    private func backupCurrentCredentialAfterClose(
+        originalProfile: AccountProfile?,
+        requireExistingIfActive: Bool
+    ) async throws {
+        do {
+            if let originalProfile {
+                if requireExistingIfActive || (await store.activeCredentialExists()) {
+                    let identity = try await codex.readIdentity(profileHome: await store.activeCodexHome())
+                    guard identity.matches(originalProfile) else {
+                        throw AccountStoreError.activeCredentialMismatch
+                    }
+                    try await store.saveCurrentCredential()
+                }
+            } else if await store.activeCredentialExists() {
+                throw AccountStoreError.activeCredentialMismatch
+            }
+        } catch {
+            throw OperationError.stage(.saveCurrentCredential, error)
         }
     }
 
