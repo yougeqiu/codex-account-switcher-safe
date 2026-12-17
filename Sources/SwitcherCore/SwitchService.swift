@@ -137,7 +137,8 @@ public struct SwitchService: SwitchServicing {
     ) async throws {
         do {
             if let originalProfile {
-                if requireExistingIfActive || (await store.activeCredentialExists()) {
+                let hasCredential = if requireExistingIfActive { true } else { await store.activeCredentialExists() }
+                if hasCredential {
                     let identity = try await codex.readIdentity(profileHome: await store.activeCodexHome())
                     guard identity.matches(originalProfile) else {
                         throw AccountStoreError.activeCredentialMismatch
